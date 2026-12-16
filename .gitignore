@@ -1,0 +1,39 @@
+# ---- secrets ----
+.env
+.env.*
+!.env.example
+
+# ---- agent sandbox (rebuilt by reset_sandbox() from WORKSPACE_FILES) ----
+data/workspace/
+data/workspace_original/
+
+# ---- judge traces (overwritten by every run; reports/ next to it IS committed) ----
+evals/results/traces/
+
+# ---- Step Efficiency experiment: reports kept locally, not committed ----
+evals/results/reports/step_efficiency_20260930_2349.*
+evals/results/reports/agent_eval_20260930_2321.*
+
+# ---- DeepEval config, cache, telemetry ----
+.deepeval/
+.deepeval
+.deepeval-cache.json
+.deepeval_telemetry.txt
+temp_test_run_data.json
+
+# ---- Python ----
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ipynb_checkpoints/
+
+# ---- uv / virtual env ----
+.venv/
+venv/
+# NOTE: uv.lock is intentionally NOT ignored -- commit it for reproducible installs
+
+# ---- OS / editor noise ----
+.DS_Store
+.idea/
+.vscode/
