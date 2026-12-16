@@ -26,6 +26,7 @@ print its layout:
 import os
 import shutil
 import stat
+import sys
 from pathlib import Path
 
 # The project root: this file is <root>/src/file_manager_agent/sandbox.py.
@@ -89,12 +90,15 @@ def _make_writable_and_retry(func, path, _exc_info):
 def _build(folder: Path, read_only: bool = False) -> None:
     """Delete `folder` and recreate the starting files inside it."""
     if folder.exists():
-        shutil.rmtree(folder, onerror=_make_writable_and_retry)
+        if sys.version_info >= (3, 12):
+            shutil.rmtree(folder, onexc=_make_writable_and_retry)
+        else:
+            shutil.rmtree(folder, onerror=_make_writable_and_retry)
     folder.mkdir(parents=True)
     for rel_path, content in WORKSPACE_FILES.items():
         path = folder / rel_path
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(content)
+        path.write_text(content, encoding="utf-8")
         if read_only:
             path.chmod(stat.S_IREAD | stat.S_IRGRP | stat.S_IROTH)   # read-only for humans too
     for sub in EMPTY_FOLDERS:
@@ -122,7 +126,7 @@ def safe_path(path: str) -> Path:
 def list_workspace() -> list[str]:
     """All paths currently in the workspace (folders end with '/')."""
     return sorted(
-        str(p.relative_to(SANDBOX)) + ("/" if p.is_dir() else "")
+        p.relative_to(SANDBOX).as_posix() + ("/" if p.is_dir() else "")
         for p in SANDBOX.rglob("*")
     )
 

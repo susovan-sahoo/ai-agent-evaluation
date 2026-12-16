@@ -11,3 +11,9 @@ from pathlib import Path
 SRC = Path(__file__).resolve().parent.parent / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
+
+from file_manager_agent.env import load_project_env
+
+# Load .env and configure Windows system certificates before any eval module
+# imports deepeval or OpenAI clients.
+load_project_env()

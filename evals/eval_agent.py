@@ -48,6 +48,8 @@ scores per task, and evals/results/traces/<task>.judge.json for exactly what
 the judge read.
 """
 
+import os
+
 from dotenv import load_dotenv
 
 # Load OPENAI_API_KEY from .env before anything reads it.
@@ -67,8 +69,8 @@ from evals.slim_trace import with_slim_trace
 from file_manager_agent.agent import build_agent, run_agent
 from file_manager_agent.sandbox import PROJECT_ROOT, list_workspace, reset_sandbox
 
-JUDGE_MODEL = "gpt-4o-mini"        # Task Completion, Plan Adherence
-PLAN_JUDGE_MODEL = "gpt-4o"        # your own plan judge (gpt-4o-mini misreads the listing)
+JUDGE_MODEL = os.getenv("JUDGE_MODEL", "gpt-4o-mini")        # Task Completion, Plan Adherence
+PLAN_JUDGE_MODEL = os.getenv("PLAN_JUDGE_MODEL", "gpt-4o")   # your own plan judge (gpt-4o-mini misreads the listing)
 THRESHOLD = 0.7
 
 GOLDENS_PATH = PROJECT_ROOT / "goldens" / "goldens.json"

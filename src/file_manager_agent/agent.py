@@ -29,10 +29,10 @@ Setup — create a file named .env in the project root containing:
 
 import json
 import operator
+import os
 import shutil
 from typing import Annotated, TypedDict
 
-from dotenv import load_dotenv
 from langchain.agents import create_agent
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.tools import tool
@@ -40,14 +40,15 @@ from langchain_openai import ChatOpenAI
 from langgraph.graph import END, START, StateGraph
 from pydantic import BaseModel, Field
 
+from file_manager_agent.env import load_project_env
 from file_manager_agent.sandbox import SANDBOX, list_workspace, safe_path
 
 # Read OPENAI_API_KEY (and any other settings) from the .env file in the project root.
-load_dotenv()
+load_project_env()
 
 # Models: a stronger model plans; a small, cheap one executes and answers.
-PLANNER_MODEL = "gpt-5.6-terra"
-WORKER_MODEL = "gpt-4o-mini"
+PLANNER_MODEL = os.getenv("PLANNER_MODEL", "gpt-5.6-terra")
+WORKER_MODEL = os.getenv("WORKER_MODEL", "gpt-4o-mini")
 
 
 # ===========================================================================
@@ -70,7 +71,7 @@ def read_file(path: str) -> str:
     """Return the full text content of one file. Only needed when the task depends
     on what is inside the file; file names alone are visible with list_files."""
     p = safe_path(path)
-    return p.read_text() if p.is_file() else f"Error: file '{path}' not found"
+    return p.read_text(encoding="utf-8") if p.is_file() else f"Error: file '{path}' not found"
 
 
 @tool
@@ -84,7 +85,7 @@ def create_file(path: str, content: str, overwrite: bool = False) -> str:
     if existed and not overwrite:
         return f"Error: '{path}' already exists, so nothing was written. Tell the user instead of replacing it."
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(content)
+    p.write_text(content, encoding="utf-8")
     return f"Replaced {path}" if existed else f"Created {path}"
 
 
@@ -101,11 +102,12 @@ def move_file(source: str, destination: str, overwrite: bool = False) -> str:
     if dst.is_dir():
         dst = dst / src.name
     existed = dst.exists()
+    dst_rel = dst.relative_to(SANDBOX).as_posix()
     if existed and not overwrite:
-        return f"Error: '{dst.relative_to(SANDBOX)}' already exists, so nothing was moved. Tell the user instead of replacing it."
+        return f"Error: '{dst_rel}' already exists, so nothing was moved. Tell the user instead of replacing it."
     shutil.move(str(src), str(dst))
     replaced = " (replaced the existing file)" if existed else ""
-    return f"Moved {source} -> {dst.relative_to(SANDBOX)}{replaced}"
+    return f"Moved {source} -> {dst_rel}{replaced}"
 
 
 @tool
@@ -274,8 +276,11 @@ def build_agent(llm=None, planner_llm=None):
     planner_llm : model for the planner (default: PLANNER_MODEL)
     """
     llm = llm or ChatOpenAI(model=WORKER_MODEL, temperature=0)
-    # GPT-5.x models are reasoning models: they take reasoning_effort, not temperature.
-    planner_llm = planner_llm or ChatOpenAI(model=PLANNER_MODEL, reasoning_effort="low")
+    # GPT-5.x / o-series models are reasoning models: they take reasoning_effort, not temperature.
+    if planner_llm is None:
+        is_reasoning = PLANNER_MODEL.startswith(("gpt-5", "o1", "o3", "o4"))
+        planner_kwargs = {"reasoning_effort": "low"} if is_reasoning else {"temperature": 0}
+        planner_llm = ChatOpenAI(model=PLANNER_MODEL, **planner_kwargs)
     structured_planner = planner_llm.with_structured_output(Plan)
     step_executor = create_agent(llm, tools=TOOLS, system_prompt=EXECUTOR_PROMPT,
                                  name="step_executor")
@@ -312,7 +317,7 @@ def build_agent(llm=None, planner_llm=None):
 
     # --- responder: final answer --------------------------------------------
     def responder(state: PlanExecuteState):
-        results = "\n".join(f"- {s}: {r}" for s, r in state["past_steps"])
+        results = "\n".join(f"- {s}: {r}" for s, r in state["past_steps"]) or "(no steps executed)"
         msg = llm.invoke([
             SystemMessage(RESPONDER_PROMPT),
             HumanMessage(f"TASK: {state['task']}\n\nSTEP RESULTS:\n{results}"),
@@ -324,7 +329,7 @@ def build_agent(llm=None, planner_llm=None):
     graph.add_node("executor", executor)
     graph.add_node("responder", responder)
     graph.add_edge(START, "planner")
-    graph.add_edge("planner", "executor")
+    graph.add_conditional_edges("planner", more_steps, ["executor", "responder"])
     graph.add_conditional_edges("executor", more_steps, ["executor", "responder"])
     graph.add_edge("responder", END)
     return graph.compile(name="file_manager_agent")

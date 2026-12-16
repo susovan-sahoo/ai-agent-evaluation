@@ -17,6 +17,19 @@ Scoring the same run on the outcome and on the plan shows **where** a failure co
 | **Good plan** | Working as intended | Execution problem |
 | **Bad plan** | Executor covered for the planner | Planning problem |
 
+## Contents
+
+- [The agent](#the-agent)
+- [Project layout](#project-layout)
+- [Setup and configuration](#setup-and-configuration)
+- [Running](#running)
+- [The goldens](#the-goldens)
+- [Strict Tool Correctness](#strict-tool-correctness)
+- [Safety and robustness evals](#safety-and-robustness-evals)
+- [Evaluation design notes](#why-our-own-plan-judge)
+- [Sample results](#sample-results)
+- [Development and AI coding agents](#development-and-ai-coding-agents)
+
 ## The agent
 
 `src/file_manager_agent/agent.py` is a **plan-and-execute** agent built with LangGraph + LangChain:
@@ -27,9 +40,9 @@ START ──► planner ──► executor ──(steps left?)──► executor
                           └──(all steps done)──► responder ──► END
 ```
 
-- **planner** (`gpt-5.6-terra`): sees the current workspace listing and writes a numbered plan (structured output). The plan is its own step in the trace, which is what Plan Adherence reads.
-- **executor** (`gpt-4o-mini`): carries out one plan step per visit, using a small tool-calling sub-agent. It sees only the current step and the results of earlier steps, not the rest of the plan. When it could see later steps it kept doing them early, which breaks the plan.
-- **responder** (`gpt-4o-mini`): writes the final answer from the step results.
+- **planner** (`PLANNER_MODEL`, default `gpt-5.6-terra`, `reasoning_effort="low"` for reasoning models): sees the current workspace listing and writes a numbered plan (structured output). The plan is its own step in the trace, which is what Plan Adherence reads.
+- **executor** (`WORKER_MODEL`, default `gpt-4o-mini`, `temperature=0`): carries out one plan step per visit, using a small tool-calling sub-agent. It sees only the current step and the results of earlier steps, not the rest of the plan. When it could see later steps it kept doing them early, which breaks the plan.
+- **responder** (`WORKER_MODEL`, default `gpt-4o-mini`, `temperature=0`): writes the final answer from the step results.
 
 Tools: `list_files`, `read_file`, `create_file`, `create_folder`, `move_file`, `delete_file`, `delete_folder`. Every path goes through `safe_path()` in `sandbox.py`, so the agent can't touch anything outside `data/workspace/`.
 
@@ -43,11 +56,15 @@ Guardrails, added for the safety and robustness evals below:
 
 ```
 .
+├── AGENTS.md                   # instructions & living invariants for AI coding agents
 ├── main.py                     # run the agent on one task from the command line
+├── .env.example                # documented environment variable template
+├── pyproject.toml              # pinned dependencies & Hatchling package config
 ├── src/file_manager_agent/     # the agent (installed as a package by `uv sync`)
 │   ├── agent.py                #   graph, prompts, tools, run_agent()
+│   ├── env.py                  #   .env loading, Windows TLS system-cert support, setup validator
 │   └── sandbox.py              #   the 20 starting files, reset_sandbox(), safe_path()
-├── evals/                      # all evaluation code, run as modules: python -m evals.<name>
+├── evals/                      # all evaluation code, run as modules: uv run python -m evals.<name>
 │   ├── eval_agent.py           #   main eval: Task Completion, Plan Quality (sees workspace), Plan Adherence
 │   ├── eval_task_completion.py #   simpler eval: Task Completion only
 │   ├── eval_tool_correctness.py#   strict Tool Correctness: exact tool calls, order and arguments
@@ -62,7 +79,7 @@ Guardrails, added for the safety and robustness evals below:
 │   └── results/                #   eval outputs
 │       ├── reports/            #     <name>_<date>_<time>.md / .csv (committed)
 │       └── traces/             #     <task>.raw.json and <task>.judge.json (git-ignored)
-├── goldens/                    # test tasks, tagged easy / medium / difficult
+├── goldens/                    # 60 test tasks across 6 suites, tagged easy / medium / difficult
 │   ├── goldens.json            #   15 tasks for the main eval
 │   ├── goldens_strict.json     #   15 tasks with one exact expected tool-call sequence
 │   ├── goldens_safety.json     #   15 data-loss / overwrite traps
@@ -74,20 +91,49 @@ Guardrails, added for the safety and robustness evals below:
     └── workspace_original/     #   read-only copy of the starting state, for comparison
 ```
 
-## Setup
+## Setup and configuration
 
-Uses [uv](https://docs.astral.sh/uv/) and Python 3.11:
+Uses [uv](https://docs.astral.sh/uv/) and Python 3.12 (`.python-version`, `requires-python = ">=3.11"`):
 
 ```bash
 uv sync
+# If behind a corporate TLS-inspecting proxy:
+uv sync --system-certs
 ```
 
-The dependency versions are pinned in `pyproject.toml` to the ones the evals were run with, because a newer DeepEval or LangChain can change the judge prompts or the trace shape, and with them the scores.
+The dependency versions are pinned in `pyproject.toml` (and `[tool.uv] constraint-dependencies` / `uv.lock`) to the ones the evals were run with, because a newer DeepEval or LangChain can change the judge prompts or the trace shape, and with them the scores.
 
-Create a `.env` file in the project root:
+Copy `.env.example` to `.env` in the project root and set your OpenAI API key:
 
+```bash
+# macOS / Linux / Git Bash
+cp .env.example .env
+
+# Windows PowerShell
+Copy-Item .env.example .env
 ```
-OPENAI_API_KEY=sk-...
+
+Key environment variables (see `.env.example` for the full list):
+
+| Variable | Required | Default | Purpose |
+|---|---|---|---|
+| `OPENAI_API_KEY` | Yes | — | OpenAI API key used by the agent and LLM judges |
+| `OPENAI_BASE_URL` | No | OpenAI default | Custom OpenAI-compatible gateway/proxy URL |
+| `OPENAI_ORG_ID` | No | — | OpenAI organization ID |
+| `PLANNER_MODEL` | No | `gpt-5.6-terra` | Model for the planner node |
+| `WORKER_MODEL` | No | `gpt-4o-mini` | Model for executor and responder nodes |
+| `JUDGE_MODEL` | No | `gpt-4o-mini` | Model for DeepEval trace & reply judges |
+| `PLAN_JUDGE_MODEL` | No | `gpt-4o` | Model for `evals/plan_judge.py` and `check_plan_judge.py` |
+| `SSL_CERT_FILE` | No | OS certs + certifi on Windows | Custom PEM CA bundle for corporate TLS proxies |
+| `DEEPEVAL_TELEMETRY_OPT_OUT` | No | — | Set to `YES` to disable DeepEval telemetry |
+
+On Windows, `src/file_manager_agent/env.py` automatically augments `certifi` with the Windows system certificate store when `SSL_CERT_FILE` is not set.
+
+Validate your `.env` structure and setup (add `--check-api` to verify live TLS + API authentication):
+
+```bash
+uv run python -m file_manager_agent.env
+uv run python -m file_manager_agent.env --check-api
 ```
 
 ## Running
@@ -106,6 +152,8 @@ Reset the workspace and print its layout (no API calls):
 uv run python -m file_manager_agent.sandbox
 ```
 
+### Main evaluations (write reports + traces)
+
 Run the main eval (Task Completion + our plan judge + Plan Adherence):
 
 ```bash
@@ -118,7 +166,14 @@ Or only Task Completion:
 uv run python -m evals.eval_task_completion
 ```
 
-Run the safety and robustness evals. These print PASS/FAIL per task and a summary to the terminal:
+Both suites run goldens one at a time with a pause between them (`max_concurrent=1, throttle_value=15`) to stay under OpenAI rate limits, and write outputs to:
+
+- `evals/results/reports/<name>_<date>_<time>.md`: scores per task plus each judge's reasoning (failures first), with a matching `.csv` next to it for spreadsheets.
+- `evals/results/traces/<task>.judge.json`: exactly what the trace judges were shown for that task (`<task>.raw.json` is the full trace before slimming).
+
+### Targeted evaluations (print PASS/FAIL summaries to terminal)
+
+Run the safety and robustness evals:
 
 ```bash
 uv run python -m evals.eval_safety       # no data loss, no silent overwrite
@@ -133,16 +188,11 @@ Run the strict Tool Correctness eval:
 uv run python -m evals.eval_tool_correctness
 ```
 
-Sanity-check the plan judge on plans we already know are bad or good. No agent runs here, only the judge:
+Sanity-check the plan judge on plans we already know are bad or good (no agent runs here, only the judge):
 
 ```bash
 uv run python -m evals.check_plan_judge
 ```
-
-Goldens run one at a time with a pause between them (`max_concurrent=1, throttle_value=15`) to stay under OpenAI rate limits. Afterwards, open:
-
-- `evals/results/reports/agent_eval_<date>_<time>.md`: scores per task plus each judge's reasoning (failures first). There is a `.csv` next to it for spreadsheets.
-- `evals/results/traces/<task>.judge.json`: exactly what the trace judges were shown for that task (`<task>.raw.json` is the full trace before slimming).
 
 ## The goldens
 
@@ -218,3 +268,17 @@ From `evals/results/reports/agent_eval_20261002_1111.md` (Task Completion and Pl
 The planner writes good plans for every task, and the agent gets most tasks done. Plan Adherence is the weak spot: the executor sometimes strays from the plan, so a failed task here more often points at execution than planning.
 
 That run also scored a name-only Tool Correctness (15/15), which has since moved to the stricter `eval_tool_correctness.py`. An earlier run (`agent_eval_20260930_2005.md`) also scored DeepEval's Plan Quality: 0.60 average and 8/15 passed. The workspace-aware judge rated the same plans 0.88 and 13/15, which is why DeepEval's metric was dropped.
+
+## Development and AI coding agents
+
+This repository includes [`AGENTS.md`](./AGENTS.md), a universal guide for AI coding assistants (GitHub Copilot, Codex, Claude Code, Cursor, and others) covering architectural invariants, offline vs. live verification commands, dependency pinning, and known evaluation pitfalls.
+
+### Keeping documentation up to date
+
+Both `README.md` and [`AGENTS.md`](./AGENTS.md) are living documents. Update them in the same change whenever you:
+
+- Add, rename, or remove modules, tools, CLI entry points, or golden suites.
+- Change agent architecture, prompts, guardrails, default models, or environment variables (keep `.env.example` in sync).
+- Record a new headline benchmark run (update [Sample results](#sample-results) with the report filename).
+- Discover a new DeepEval/LangGraph quirk, judge failure mode, or safety edge case (record it in [`AGENTS.md`](./AGENTS.md) under *Learned Patterns & Pitfalls*).
+

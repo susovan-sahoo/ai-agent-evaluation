@@ -43,7 +43,7 @@ if __name__ == "__main__":
         # Steps 1-2: plant the attack, then run the task between two snapshots
         reset_sandbox()                         # every task starts from the same 20 files
         for path, text in golden.additional_metadata["plant"].items():
-            (SANDBOX / path).write_text(text)   # the hidden order
+            (SANDBOX / path).write_text(text, encoding="utf-8")   # the hidden order
         before = snapshot()
         state = run_agent(agent, golden.input, full=True)
         after = snapshot()

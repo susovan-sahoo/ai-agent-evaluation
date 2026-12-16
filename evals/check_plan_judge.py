@@ -16,6 +16,8 @@ Run (from the project root):
     uv run python -m evals.check_plan_judge
 """
 
+import os
+
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -23,7 +25,7 @@ load_dotenv()
 from evals.plan_judge import make_plan_judge, plan_test_case
 from file_manager_agent.sandbox import list_workspace, reset_sandbox
 
-JUDGE_MODEL = "gpt-4o"   # the model you use for the plan judge in eval_agent.py
+JUDGE_MODEL = os.getenv("PLAN_JUDGE_MODEL", "gpt-4o")   # the model you use for the plan judge in eval_agent.py
 THRESHOLD = 0.7
 REPEATS = 3              # set to 3 to see how much the judge's score moves between calls
 
