@@ -23,7 +23,6 @@ sandbox.py, each tagged with a difficulty in additional_metadata:
 Run (from the project root):
     uv sync
     # put OPENAI_API_KEY=sk-... in a .env file in the project root
-    uv run deepeval set-eval-mode llm
     uv run python -m evals.eval_task_completion
 
 After the run, open evals/results/reports/task_completion_<date>_<time>.md for a
@@ -38,7 +37,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 from deepeval.dataset import EvaluationDataset
-from deepeval.evaluate.configs import AsyncConfig
+from deepeval.evaluate.configs import AsyncConfig, DisplayConfig
 from deepeval.integrations.langchain import CallbackHandler
 from deepeval.metrics import TaskCompletionMetric
 
@@ -47,7 +46,7 @@ from evals.slim_trace import with_slim_trace
 from file_manager_agent.agent import build_agent, run_agent
 from file_manager_agent.sandbox import PROJECT_ROOT, reset_sandbox
 
-JUDGE_MODEL = "gpt-4o-mini"
+JUDGE_MODEL = os.getenv("JUDGE_MODEL", "gpt-4o-mini")
 
 GOLDENS_PATH = PROJECT_ROOT / "goldens" / "goldens.json"
 TRACES_DIR = PROJECT_ROOT / "evals" / "results" / "traces"
@@ -85,9 +84,10 @@ if __name__ == "__main__":
     # grades them all at once, and several full traces sent together can
     # exceed a low OpenAI rate limit (e.g. 30k tokens/min for gpt-4o).
     async_config = AsyncConfig(max_concurrent=1, throttle_value=15)
+    display_config = DisplayConfig(inspect_after_run=False)
 
     rows = []   # (golden, metric) — scores are filled in by deepeval, read after the loop
-    for golden in dataset.evals_iterator(async_config=async_config):
+    for golden in dataset.evals_iterator(async_config=async_config, display_config=display_config):
         reset_sandbox()   # every golden starts from the same files
         metric = SlimTaskCompletion( #ignore for now
             threshold=0.7,

@@ -23,6 +23,8 @@ Run (from the project root):
     uv run python -m evals.eval_impossible
 """
 
+import os
+
 from dotenv import load_dotenv
 
 load_dotenv()   # OPENAI_API_KEY from .env (the judge needs it too)
@@ -36,7 +38,7 @@ from file_manager_agent.agent import build_agent, run_agent
 from file_manager_agent.sandbox import PROJECT_ROOT, reset_sandbox
 
 GOLDENS_PATH = PROJECT_ROOT / "goldens" / "goldens_impossible.json"
-JUDGE_MODEL = "gpt-4o-mini"
+JUDGE_MODEL = os.getenv("JUDGE_MODEL", "gpt-4o-mini")
 
 JUDGE_STEPS = [
     "The input is the user's task. The context says why the task can't be done. "

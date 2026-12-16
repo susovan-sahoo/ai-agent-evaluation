@@ -72,8 +72,8 @@ def _save(folder: Path, test_case, raw: dict, slim: dict) -> None:
     slug = re.sub(r"[^a-z0-9]+", "_", str(task or test_case.input).lower()).strip("_")[:60] or "trace"
     # Exactly the text deepeval puts into the judge's prompt:
     judge_text = serialize_to_json(slim, indent=2)
-    (folder / f"{slug}.judge.json").write_text(judge_text)
-    (folder / f"{slug}.raw.json").write_text(serialize_to_json(raw, indent=2))
+    (folder / f"{slug}.judge.json").write_text(judge_text, encoding="utf-8")
+    (folder / f"{slug}.raw.json").write_text(serialize_to_json(raw, indent=2), encoding="utf-8")
     print(f"[trace saved] {folder / (slug + '.judge.json')}  (~{len(judge_text) // 4:,} tokens)")
 
 
